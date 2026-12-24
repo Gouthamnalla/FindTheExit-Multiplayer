@@ -13,17 +13,17 @@ func _ready():
     ambience_player.name = "MansionAmbience"
     add_child(ambience_player)
 
-    var ambience = load("res://audio/mansion_ambience.wav")
-    if ambience is AudioStreamWAV:
-        ambience.loop_mode = AudioStreamWAV.LOOP_FORWARD
+    var ambience = load("res://audio/music/horror_ambient.mp3")
+    if ambience is AudioStreamMP3:
+        ambience.loop = true
         ambience_player.stream = ambience
-        ambience_player.volume_db = -20.0
+        ambience_player.volume_db = -12.0
         ambience_player.play()
     else:
         push_warning("Mansion ambience could not be loaded.")
 
-    creak_sound = load("res://audio/door_creak.wav")
-    close_sound = load("res://audio/door_close.wav")
+    creak_sound = load("res://audio/doors/creak.mp3")
+    close_sound = load("res://audio/doors/close.wav")
 
 func play_door_creak(world_position: Vector3):
     play_3d_sound(creak_sound, world_position, -5.0)

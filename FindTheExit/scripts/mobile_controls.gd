@@ -12,6 +12,7 @@ var run_pressed := false
 func _ready():
     mouse_filter = Control.MOUSE_FILTER_IGNORE
     set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    if not OS.has_feature("mobile"): return
     var interact_button := make_button("USE", "interact", Vector2(-205, -180))
     var light_button := make_button("LIGHT", "flashlight", Vector2(-105, -180))
     var crouch_button := make_button("CROUCH", "crouch", Vector2(-205, -95))

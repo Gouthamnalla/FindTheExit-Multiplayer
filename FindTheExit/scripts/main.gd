@@ -6,6 +6,7 @@ const Maze = preload("res://scripts/maze.gd")
 var maze = Maze.new()
 var audio_manager: Node
 var ghost_delay := 0.0
+var phone_ring: AudioStreamPlayer3D
 
 var player: CharacterBody3D
 var ghost: Node3D
@@ -44,6 +45,10 @@ func start_game():
     create_audio()
     create_hud()
     update_objective()
+
+    var mood := Node.new()
+    mood.set_script(load("res://scripts/atmosphere.gd"))
+    add_child(mood)
 
     var quality := Node.new()
     quality.set_script(load("res://scripts/adaptive_quality.gd"))
@@ -149,10 +154,10 @@ func create_level():
     maze.generate()
     ghost_delay = 8.0
 
-    var floor_mat := textured_material(Color(0.16, 0.11, 0.08), 0.75, 0.035)
-    var wall_mat := textured_material(Color(0.20, 0.17, 0.15), 0.95, 0.025)
+    var floor_mat := photo_material("floor", Color(0.7, 0.65, 0.6))
+    var wall_mat := photo_material("wall", Color(0.55, 0.5, 0.45))
     var ceiling_mat := textured_material(Color(0.06, 0.055, 0.06), 0.98, 0.025)
-    var wood_mat := textured_material(Color(0.22, 0.07, 0.04), 0.7, 0.045)
+    var wood_mat := photo_material("door", Color(0.6, 0.45, 0.35))
     var trim_mat := material(Color(0.55, 0.38, 0.15), 0.35, 0.7)
     var lamp_mat := material(Color(1.0, 0.7, 0.4))
     lamp_mat.emission_enabled = true
@@ -187,6 +192,7 @@ func create_level():
                 create_wall(cell, Vector2i(-1, 0), mats)
 
     create_key(maze.center(Maze.KEY) + Vector3(0, 0.9, 0))
+    create_phone(maze.center(Vector2i(2, 1)) + Vector3(1.9, 0, 1.9))
     create_exit(maze.center(Maze.EXIT) + Vector3(0, 1.4, -2.75))
 
 func create_wall(cell: Vector2i, dir: Vector2i, mats: Array):
@@ -318,134 +324,38 @@ func create_ghost():
     ghost.name = "FemaleSpirit"
     ghost.position = maze.center(Maze.GHOST) + Vector3(0, 0.1, 0)
     add_child(ghost)
-
-    # Visuals are separate from the root so chase movement stays unchanged.
     ghost_visual = Node3D.new()
-    ghost_visual.name = "GhostVisual"
     ghost.add_child(ghost_visual)
 
-    # Pale, translucent body.
-    var ghost_mat := material(Color(0.78, 0.82, 0.90, 0.78), 0.35)
-    ghost_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-    ghost_mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
-    ghost_mat.emission_enabled = true
-    ghost_mat.emission = Color(0.22, 0.28, 0.42)
-    ghost_mat.emission_energy_multiplier = 0.8
+    var model: Node3D = load("res://models/ghost.glb").instantiate()
+    ghost_visual.add_child(model)
 
-    var body := MeshInstance3D.new()
-    var capsule := CapsuleMesh.new()
-    capsule.radius = 0.38
-    capsule.height = 2.15
-    body.mesh = capsule
-    body.material_override = ghost_mat
-    body.position.y = 1.05
-    ghost_visual.add_child(body)
+    # Scale the model to adult height and stand it on the floor.
+    var box := AABB()
+    var first := true
+    for mesh in model.find_children("*", "MeshInstance3D", true, false):
+        var part: AABB = ghost_visual.global_transform.affine_inverse() * mesh.global_transform * mesh.get_aabb()
+        box = part if first else box.merge(part)
+        first = false
+    var factor := 1.9 / maxf(box.size.y, 0.001)
+    var middle := box.get_center()
+    model.scale *= factor
+    model.position = (model.position - Vector3(middle.x, box.position.y, middle.z)) * factor
+    ghost_visual.rotation.y = PI
 
-    # Flowing lower robe.
-    var robe := MeshInstance3D.new()
-    var robe_mesh := CylinderMesh.new()
-    robe_mesh.top_radius = 0.27
-    robe_mesh.bottom_radius = 0.58
-    robe_mesh.height = 0.95
-    robe.mesh = robe_mesh
-    robe.material_override = ghost_mat
-    robe.position.y = 0.53
-    ghost_visual.add_child(robe)
-
-    # Female spirit's head.
-    var head := MeshInstance3D.new()
-    var head_mesh := SphereMesh.new()
-    head_mesh.radius = 0.34
-    head_mesh.height = 0.68
-    head.mesh = head_mesh
-    head.material_override = ghost_mat
-    head.position = Vector3(0, 2.12, 0)
-    ghost_visual.add_child(head)
-
-    # Long black hair behind the head.
-    var hair_mat := material(Color(0.012, 0.009, 0.018), 0.9)
-
-    for i in range(9):
-        var strand := MeshInstance3D.new()
-        var strand_mesh := CapsuleMesh.new()
-        strand_mesh.radius = 0.065
-        strand_mesh.height = 1.35
-        strand.mesh = strand_mesh
-        strand.material_override = hair_mat
-        strand.position = Vector3(
-            -0.32 + float(i) * 0.08,
-            1.53,
-            0.22
-        )
-        ghost_visual.add_child(strand)
-
-    # Two longer locks framing the face.
-    for side in [-1.0, 1.0]:
-        var lock := MeshInstance3D.new()
-        var lock_mesh := CapsuleMesh.new()
-        lock_mesh.radius = 0.075
-        lock_mesh.height = 1.25
-        lock.mesh = lock_mesh
-        lock.material_override = hair_mat
-        lock.position = Vector3(side * 0.29, 1.68, -0.12)
-        ghost_visual.add_child(lock)
-
-    # Glowing red eyes facing the player.
-    var eye_mat := material(Color(1.0, 0.015, 0.025), 0.2)
-    eye_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-    eye_mat.emission_enabled = true
-    eye_mat.emission = Color(1.0, 0.0, 0.015)
-    eye_mat.emission_energy_multiplier = 3.0
-
-    for side in [-1.0, 1.0]:
-        var eye := MeshInstance3D.new()
-        var eye_mesh := SphereMesh.new()
-        eye_mesh.radius = 0.075
-        eye_mesh.height = 0.15
-        eye.mesh = eye_mesh
-        eye.material_override = eye_mat
-        eye.position = Vector3(side * 0.13, 2.14, -0.29)
-        ghost_visual.add_child(eye)
-
-    # Hanging arms.
-    var arm_mat := ghost_mat
-
-    for side in [-1.0, 1.0]:
-        var arm := MeshInstance3D.new()
-        var arm_mesh := CapsuleMesh.new()
-        arm_mesh.radius = 0.12
-        arm_mesh.height = 0.95
-        arm.mesh = arm_mesh
-        arm.material_override = arm_mat
-        arm.position = Vector3(side * 0.48, 1.12, 0)
-        arm.rotation_degrees.z = side * -18.0
-        ghost_visual.add_child(arm)
-
-        var hand := MeshInstance3D.new()
-        var hand_mesh := SphereMesh.new()
-        hand_mesh.radius = 0.13
-        hand_mesh.height = 0.26
-        hand.mesh = hand_mesh
-        hand.material_override = ghost_mat
-        hand.position = Vector3(side * 0.63, 0.65, 0)
-        ghost_visual.add_child(hand)
-
-    # Cold supernatural glow.
     var glow := OmniLight3D.new()
-    glow.name = "SpiritGlow"
-    glow.position.y = 1.25
-    glow.light_color = Color(0.48, 0.58, 1.0)
-    glow.light_energy = 1.0
-    glow.omni_range = 4.5
-    ghost_visual.add_child(glow)
+    glow.position = Vector3(0, 1.6, -0.7)
+    glow.light_color = Color(0.55, 0.65, 0.9)
+    glow.light_energy = 0.7
+    glow.omni_range = 3.0
+    ghost.add_child(glow)
 
-    # Small red light around the eyes.
-    var eye_glow := OmniLight3D.new()
-    eye_glow.position = Vector3(0, 2.1, -0.35)
-    eye_glow.light_color = Color(1.0, 0.015, 0.025)
-    eye_glow.light_energy = 0.35
-    eye_glow.omni_range = 2.0
-    ghost_visual.add_child(eye_glow)
+    var whisper := AudioStreamPlayer3D.new()
+    whisper.stream = looped("res://audio/ghost/whisper.mp3")
+    whisper.max_distance = 16.0
+    whisper.unit_size = 3.0
+    ghost.add_child(whisper)
+    whisper.play()
 
 func create_audio():
     var audio := Node.new()
@@ -513,6 +423,18 @@ func interact_with(target: Object):
             show_status("Door opened")
         return
 
+    if target is Node and target.is_in_group("phone"):
+        if phone_ring.playing:
+            phone_ring.stop()
+            var voice := AudioStreamPlayer.new()
+            voice.stream = load("res://audio/ghost/whisper.mp3")
+            hud.add_child(voice)
+            voice.play()
+            show_status("A voice whispers: the key is west... three rooms north of where you woke.")
+        else:
+            show_status("The line is dead.")
+        return
+
     if target is Node and target.is_in_group("pickup_key"):
         key_collected = true
         target.queue_free()
@@ -536,7 +458,38 @@ func lose_game():
     if game_finished:
         return
     game_finished = true
-    show_end_screen("CAUGHT", "The spirit caught you. Try again.")
+    player.set_physics_process(false)
+    player.set_process_input(false)
+    player.mobile_controls.set_process_input(false)
+
+    # Jump scare: she appears right in front of your face.
+    var camera: Camera3D = player.camera
+    var forward := -camera.global_transform.basis.z
+    forward.y = 0.0
+    forward = forward.normalized()
+    ghost.global_position = player.global_position + forward * 0.8
+    ghost.global_position.y = 0.1
+    ghost.look_at(Vector3(player.global_position.x, 0.1, player.global_position.z))
+    camera.look_at(ghost.global_position + Vector3(0, 1.6, 0))
+
+    var light := OmniLight3D.new()
+    light.light_color = Color(1.0, 0.25, 0.2)
+    light.light_energy = 2.0
+    light.omni_range = 2.5
+    camera.add_child(light)
+
+    var scream := AudioStreamPlayer.new()
+    scream.stream = load("res://audio/ghost/scream.mp3")
+    scream.volume_db = 3.0
+    hud.add_child(scream)
+    scream.play()
+
+    var shake := create_tween()
+    for n in range(18):
+        shake.tween_property(camera, "h_offset", 0.05 if n % 2 == 0 else -0.05, 0.05)
+    shake.tween_property(camera, "h_offset", 0.0, 0.05)
+    await get_tree().create_timer(1.3).timeout
+    show_end_screen("CAUGHT", "The spirit caught you.")
 
 func show_end_screen(heading: String, message: String):
     var panel := ColorRect.new()
@@ -545,7 +498,7 @@ func show_end_screen(heading: String, message: String):
     hud.add_child(panel)
 
     var title := Label.new()
-    title.text = heading + "\n\n" + message + "\n\nRestart the game to try again."
+    title.text = heading + "\n\n" + message + ""
     title.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
     title.position = Vector2(-230, -90)
     title.size = Vector2(460, 180)
@@ -553,6 +506,16 @@ func show_end_screen(heading: String, message: String):
     title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
     title.add_theme_font_size_override("font_size", 26)
     panel.add_child(title)
+
+    Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+    var again := Button.new()
+    again.text = "PLAY AGAIN"
+    again.add_theme_font_size_override("font_size", 24)
+    again.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+    again.position += Vector2(-110, 110)
+    again.size = Vector2(220, 60)
+    again.pressed.connect(func(): get_tree().reload_current_scene())
+    panel.add_child(again)
 
 func _process(delta):
     if not is_instance_valid(player) or not is_instance_valid(ghost):
@@ -577,3 +540,44 @@ func _process(delta):
 
     if distance < 1.35 and maze.cell_of(ghost.global_position) == maze.cell_of(player.global_position):
         lose_game()
+
+func looped(path: String) -> AudioStreamMP3:
+    var sound: AudioStreamMP3 = load(path)
+    sound.loop = true
+    return sound
+
+func photo_material(id: String, tint: Color) -> StandardMaterial3D:
+    var m := StandardMaterial3D.new()
+    m.albedo_color = tint
+    m.albedo_texture = load("res://textures/%s_diff.jpg" % id)
+    m.normal_enabled = true
+    m.normal_texture = load("res://textures/%s_nor.jpg" % id)
+    m.roughness_texture = load("res://textures/%s_rough.jpg" % id)
+    m.uv1_triplanar = true
+    m.uv1_world_triplanar = true
+    m.uv1_scale = Vector3(0.5, 0.5, 0.5)
+    return m
+
+func create_phone(pos: Vector3):
+    var black := material(Color(0.02, 0.02, 0.022), 0.25, 0.3)
+    add_box(self, "PhoneTable", pos + Vector3(0, 0.4, 0), Vector3(0.7, 0.8, 0.7), material(Color(0.09, 0.04, 0.025)))
+    add_box(self, "PhoneBase", pos + Vector3(0, 0.87, 0), Vector3(0.34, 0.12, 0.28), black, false)
+    add_box(self, "Handset", pos + Vector3(0, 0.99, 0), Vector3(0.46, 0.08, 0.09), black, false)
+
+    var area := Area3D.new()
+    area.position = pos + Vector3(0, 1.0, 0)
+    area.add_to_group("phone")
+    add_child(area)
+    var shape := CollisionShape3D.new()
+    var sphere := SphereShape3D.new()
+    sphere.radius = 0.6
+    shape.shape = sphere
+    area.add_child(shape)
+
+    phone_ring = AudioStreamPlayer3D.new()
+    phone_ring.stream = looped("res://audio/phone/ring.mp3")
+    phone_ring.position = area.position
+    phone_ring.max_distance = 30.0
+    add_child(phone_ring)
+    var ring := phone_ring
+    get_tree().create_timer(15.0).timeout.connect(func(): if is_instance_valid(ring): ring.play())

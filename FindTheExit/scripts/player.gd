@@ -5,6 +5,7 @@ extends CharacterBody3D
 @export var crouch_speed := 2.0
 @export var look_sensitivity := 0.003
 
+var steps: AudioStreamPlayer
 var gravity := 9.8
 var pitch := 0.0
 var camera: Camera3D
@@ -133,22 +134,17 @@ func _physics_process(delta):
             flashlight_on = false
             flashlight.visible = false
 
-func update_footsteps(delta: float, moving: bool, running: bool):
-    if not moving or not is_on_floor():
-        footstep_timer = 0.0
-        return
+func update_footsteps(_delta: float, moving: bool, running: bool):
+    if steps == null:
+        steps = AudioStreamPlayer.new()
+        steps.stream = looped("res://audio/footsteps/boots.mp3")
+        steps.volume_db = -6.0
+        add_child(steps)
+        steps.play()
+    steps.stream_paused = not (moving and is_on_floor())
+    steps.pitch_scale = 1.35 if running else (0.8 if is_crouching else 1.0)
 
-    footstep_timer -= delta
-    if footstep_timer <= 0.0:
-        var path := "res://audio/run_footstep.wav" if running else "res://audio/footstep.wav"
-        var sound := load(path) as AudioStream
-        if sound:
-            var audio := AudioStreamPlayer3D.new()
-            audio.stream = sound
-            audio.pitch_scale = rng.randf_range(0.94, 1.06)
-            audio.volume_db = rng.randf_range(-7.0, -4.0)
-            audio.max_distance = 16.0
-            add_child(audio)
-            audio.finished.connect(audio.queue_free)
-            audio.play()
-        footstep_timer = 0.34 if running else 0.52
+func looped(path: String) -> AudioStreamMP3:
+    var sound: AudioStreamMP3 = load(path)
+    sound.loop = true
+    return sound
