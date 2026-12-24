@@ -1,0 +1,169 @@
+extends CharacterBody3D
+
+@export var move_speed := 4.0
+@export var run_speed := 6.5
+@export var look_sensitivity := 0.0035
+
+var gravity := 9.8
+var pitch := 0.0
+var camera: Camera3D
+var mobile_controls: Control
+
+var joystick_touch_id := -1
+var look_touch_id := -1
+var footstep_timer := 0.0
+
+var walk_audio: AudioStreamPlayer3D
+var run_audio: AudioStreamPlayer3D
+var breathing_audio: AudioStreamPlayer3D
+var rng := RandomNumberGenerator.new()
+
+func _ready():
+    rng.randomize()
+
+    var collision := CollisionShape3D.new()
+    var capsule := CapsuleShape3D.new()
+    capsule.radius = 0.35
+    capsule.height = 1.8
+    collision.shape = capsule
+    add_child(collision)
+
+    camera = Camera3D.new()
+    camera.position = Vector3(0, 0.65, 0)
+    camera.current = true
+    camera.fov = 85.0
+    add_child(camera)
+
+    var canvas := CanvasLayer.new()
+    add_child(canvas)
+
+    mobile_controls = Control.new()
+    mobile_controls.set_script(load("res://scripts/mobile_controls.gd"))
+    canvas.add_child(mobile_controls)
+
+    setup_player_audio()
+
+    if not OS.has_feature("mobile"):
+        Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+func setup_player_audio():
+    walk_audio = create_player_audio(
+        "WalkingFootsteps", "res://audio/footstep.wav", -5.0
+    )
+
+    run_audio = create_player_audio(
+        "RunningFootsteps", "res://audio/run_footstep.wav", -4.0
+    )
+
+    breathing_audio = create_player_audio(
+        "PlayerBreathing", "res://audio/breathing.wav", -25.0
+    )
+
+    if breathing_audio.stream is AudioStreamWAV:
+        breathing_audio.stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+
+    breathing_audio.max_distance = 12.0
+    breathing_audio.play()
+
+func create_player_audio(audio_name: String, path: String,
+        volume: float) -> AudioStreamPlayer3D:
+
+    var audio := AudioStreamPlayer3D.new()
+    audio.name = audio_name
+    audio.stream = load(path)
+    audio.volume_db = volume
+    audio.max_distance = 18.0
+    add_child(audio)
+    return audio
+
+func _input(event):
+    if event is InputEventScreenTouch:
+        var screen_size = get_viewport().get_visible_rect().size
+
+        if event.pressed:
+            if event.position.x < screen_size.x * 0.4 and event.position.y > screen_size.y * 0.55:
+                joystick_touch_id = event.index
+                update_joystick(event.position)
+            elif event.position.x >= screen_size.x * 0.4:
+                look_touch_id = event.index
+        else:
+            if event.index == joystick_touch_id:
+                joystick_touch_id = -1
+                mobile_controls.joystick_vector = Vector2.ZERO
+
+            if event.index == look_touch_id:
+                look_touch_id = -1
+
+    elif event is InputEventScreenDrag:
+        if event.index == joystick_touch_id:
+            update_joystick(event.position)
+        elif event.index == look_touch_id:
+            look_around(event.relative)
+
+    elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+        look_around(event.relative)
+
+    elif event is InputEventMouseButton and event.pressed:
+        Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+    elif event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+        Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+func update_joystick(position: Vector2):
+    var center = Vector2(135, get_viewport().get_visible_rect().size.y - 135)
+    var offset = position - center
+    mobile_controls.joystick_vector = (offset / 85.0).limit_length(1.0)
+
+func look_around(relative: Vector2):
+    rotate_y(-relative.x * look_sensitivity)
+    pitch = clamp(pitch - relative.y * look_sensitivity, -1.2, 1.2)
+    camera.rotation.x = pitch
+
+func _physics_process(delta):
+    var input_vector := Input.get_vector(
+        "ui_left", "ui_right", "ui_up", "ui_down"
+    )
+
+    if OS.has_feature("mobile"):
+        input_vector = mobile_controls.joystick_vector
+
+    var direction := (
+        transform.basis * Vector3(input_vector.x, 0, input_vector.y)
+    ).normalized()
+
+    var running := Input.is_key_pressed(KEY_SHIFT)
+    var moving := input_vector.length() > 0.1
+    var current_speed := run_speed if running else move_speed
+
+    velocity.x = direction.x * current_speed
+    velocity.z = direction.z * current_speed
+
+    if not is_on_floor():
+        velocity.y -= gravity * delta
+    else:
+        velocity.y = 0.0
+
+    move_and_slide()
+    update_footsteps(delta, moving, running)
+
+func update_footsteps(delta: float, moving: bool, running: bool):
+    if not moving or not is_on_floor():
+        footstep_timer = 0.0
+        return
+
+    footstep_timer -= delta
+
+    if footstep_timer <= 0.0:
+        var audio = run_audio if running else walk_audio
+
+        if audio.stream != null:
+            audio.stop()
+            audio.pitch_scale = rng.randf_range(0.94, 1.06)
+            audio.volume_db = rng.randf_range(-6.0, -3.0) if running else rng.randf_range(-7.0, -4.0)
+            audio.play()
+
+        var speed_factor = clamp(current_speed_factor(), 0.7, 1.3)
+        footstep_timer = (0.32 if running else 0.52) / speed_factor
+
+func current_speed_factor() -> float:
+    return run_speed / maxf(move_speed, 0.01)

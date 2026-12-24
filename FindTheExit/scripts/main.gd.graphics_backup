@@ -1,0 +1,363 @@
+extends Node3D
+
+const PLAYER_SCRIPT = preload("res://scripts/player.gd")
+
+var player: CharacterBody3D
+var ghost: Node3D
+var hud: CanvasLayer
+var objective_label: Label
+var status_label: Label
+var key_collected := false
+var game_finished := false
+var ghost_active := true
+var flashlight: SpotLight3D
+
+func _ready():
+    show_main_menu()
+
+func show_main_menu():
+    var menu := CanvasLayer.new()
+    menu.set_script(load("res://scripts/main_menu.gd"))
+    add_child(menu)
+    menu.start_requested.connect(start_game)
+
+func start_game():
+    for child in get_children():
+        if child is CanvasLayer:
+            child.queue_free()
+
+    key_collected = false
+    game_finished = false
+    ghost_active = true
+
+    create_environment()
+    create_level()
+    create_player()
+    create_ghost()
+    create_audio()
+    create_hud()
+    update_objective()
+
+func material(color: Color, roughness := 0.85, metallic := 0.0) -> StandardMaterial3D:
+    var m := StandardMaterial3D.new()
+    m.albedo_color = color
+    m.roughness = roughness
+    m.metallic = metallic
+    return m
+
+func add_box(parent: Node3D, box_name: String, pos: Vector3,
+        dimensions: Vector3, mat: Material, collision := true) -> MeshInstance3D:
+    var mesh_node := MeshInstance3D.new()
+    mesh_node.name = box_name
+    var mesh := BoxMesh.new()
+    mesh.size = dimensions
+    mesh_node.mesh = mesh
+    mesh_node.material_override = mat
+    mesh_node.position = pos
+    parent.add_child(mesh_node)
+
+    if collision:
+        var body := StaticBody3D.new()
+        body.position = pos
+        parent.add_child(body)
+        var shape_node := CollisionShape3D.new()
+        var shape := BoxShape3D.new()
+        shape.size = dimensions
+        shape_node.shape = shape
+        body.add_child(shape_node)
+
+    return mesh_node
+
+func create_environment():
+    var world := WorldEnvironment.new()
+    var env := Environment.new()
+    env.background_mode = Environment.BG_SKY
+    env.background_color = Color(0.008, 0.009, 0.018)
+    env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+    env.ambient_light_color = Color(0.22, 0.23, 0.30)
+    env.ambient_light_energy = 0.28
+    env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+    env.fog_enabled = true
+    env.fog_light_color = Color(0.12, 0.13, 0.17)
+    env.fog_density = 0.018
+    world.environment = env
+    add_child(world)
+
+    var moon := DirectionalLight3D.new()
+    moon.rotation_degrees = Vector3(-42, -25, 0)
+    moon.light_color = Color(0.52, 0.60, 0.82)
+    moon.light_energy = 0.35
+    add_child(moon)
+
+func create_level():
+    var floor_mat := material(Color(0.10, 0.085, 0.075))
+    var wall_mat := material(Color(0.13, 0.12, 0.12))
+    var ceiling_mat := material(Color(0.035, 0.032, 0.04))
+    var wood_mat := material(Color(0.19, 0.065, 0.04))
+    var trim_mat := material(Color(0.38, 0.25, 0.13), 0.5)
+
+    add_box(self, "Floor", Vector3(0, -0.15, -14), Vector3(12, 0.3, 48), floor_mat)
+    add_box(self, "Ceiling", Vector3(0, 4.2, -14), Vector3(12, 0.25, 48), ceiling_mat)
+    add_box(self, "LeftWall", Vector3(-6, 2, -14), Vector3(0.3, 4.2, 48), wall_mat)
+    add_box(self, "RightWall", Vector3(6, 2, -14), Vector3(0.3, 4.2, 48), wall_mat)
+    add_box(self, "EndWall", Vector3(0, 2, -38), Vector3(12, 4.2, 0.3), wall_mat)
+
+    for i in range(6):
+        var z := -3.0 - float(i) * 5.5
+        for side in [-1.0, 1.0]:
+            create_door(Vector3(side * 5.78, 1.35, z), wood_mat, trim_mat)
+
+    for i in range(7):
+        var lamp := OmniLight3D.new()
+        lamp.position = Vector3(0, 3.55, -1.0 - float(i) * 5.5)
+        lamp.light_color = Color(1.0, 0.58, 0.32)
+        lamp.light_energy = 0.75
+        lamp.omni_range = 7.0
+        add_child(lamp)
+
+        add_box(self, "CeilingLamp",
+            Vector3(0, 4.0, -1.0 - float(i) * 5.5),
+            Vector3(1.1, 0.07, 0.3),
+            material(Color(0.55, 0.34, 0.18)), false)
+
+    create_key(Vector3(1.5, 0.35, -29))
+    create_exit(Vector3(0, 1.3, -37.0))
+
+func create_door(pos: Vector3, door_mat: Material, trim_mat: Material):
+    var root := Node3D.new()
+    root.name = "InteractiveDoor"
+    root.position = pos
+    add_child(root)
+
+    var panel := MeshInstance3D.new()
+    var box := BoxMesh.new()
+    box.size = Vector3(0.14, 2.6, 1.55)
+    panel.mesh = box
+    panel.material_override = door_mat
+    panel.position = Vector3(0, 0, 0)
+    root.add_child(panel)
+
+    var body := StaticBody3D.new()
+    body.position = Vector3.ZERO
+    body.add_to_group("interactive_door")
+    body.set_meta("door_root", root)
+    root.add_child(body)
+
+    var shape_node := CollisionShape3D.new()
+    var shape := BoxShape3D.new()
+    shape.size = Vector3(0.2, 2.6, 1.6)
+    shape_node.shape = shape
+    body.add_child(shape_node)
+
+    var handle := MeshInstance3D.new()
+    var handle_mesh := SphereMesh.new()
+    handle_mesh.radius = 0.07
+    handle_mesh.height = 0.14
+    handle.mesh = handle_mesh
+    handle.material_override = trim_mat
+    handle.position = Vector3(-0.11, 0.0, -0.48)
+    root.add_child(handle)
+
+    root.set_meta("is_open", false)
+    root.set_meta("door_body", body)
+    root.set_meta("door_panel", panel)
+
+func create_key(pos: Vector3):
+    var key_area := Area3D.new()
+    key_area.name = "MansionKey"
+    key_area.position = pos
+    key_area.add_to_group("pickup_key")
+    add_child(key_area)
+
+    var key_mesh := MeshInstance3D.new()
+    var key_shape := BoxMesh.new()
+    key_shape.size = Vector3(0.16, 0.07, 0.55)
+    key_mesh.mesh = key_shape
+
+    var gold := material(Color(1.0, 0.62, 0.06), 0.25, 0.7)
+    gold.emission_enabled = true
+    gold.emission = Color(1.0, 0.35, 0.01)
+    gold.emission_energy_multiplier = 1.5
+    key_mesh.material_override = gold
+    key_area.add_child(key_mesh)
+
+    var collision := CollisionShape3D.new()
+    var sphere := SphereShape3D.new()
+    sphere.radius = 1.0
+    collision.shape = sphere
+    key_area.add_child(collision)
+
+func create_exit(pos: Vector3):
+    var exit_area := Area3D.new()
+    exit_area.name = "ExitDoor"
+    exit_area.position = pos
+    exit_area.add_to_group("game_exit")
+    add_child(exit_area)
+
+    var door := MeshInstance3D.new()
+    var mesh := BoxMesh.new()
+    mesh.size = Vector3(2.5, 2.8, 0.25)
+    door.mesh = mesh
+    door.material_override = material(Color(0.12, 0.045, 0.035))
+    exit_area.add_child(door)
+
+    var collision := CollisionShape3D.new()
+    var shape := BoxShape3D.new()
+    shape.size = Vector3(3.0, 3.0, 2.0)
+    collision.shape = shape
+    exit_area.add_child(collision)
+
+func create_player():
+    player = CharacterBody3D.new()
+    player.name = "Player"
+    player.set_script(PLAYER_SCRIPT)
+    player.position = Vector3(0, 1.0, 5)
+    add_child(player)
+
+func create_ghost():
+    ghost = Node3D.new()
+    ghost.name = "FemaleSpirit"
+    ghost.position = Vector3(0, 0.1, -28)
+    add_child(ghost)
+
+    var body := MeshInstance3D.new()
+    var capsule := CapsuleMesh.new()
+    capsule.radius = 0.42
+    capsule.height = 2.25
+    body.mesh = capsule
+
+    var ghost_mat := material(Color(0.72, 0.76, 0.82, 0.72))
+    ghost_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+    ghost_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    ghost_mat.emission_enabled = true
+    ghost_mat.emission = Color(0.22, 0.28, 0.42)
+    ghost_mat.emission_energy_multiplier = 0.7
+    body.material_override = ghost_mat
+    body.position.y = 1.1
+    ghost.add_child(body)
+
+    var glow := OmniLight3D.new()
+    glow.position.y = 1.2
+    glow.light_color = Color(0.55, 0.65, 1.0)
+    glow.light_energy = 0.8
+    glow.omni_range = 4.0
+    ghost.add_child(glow)
+
+func create_audio():
+    var audio := Node.new()
+    audio.name = "AudioManager"
+    audio.set_script(load("res://scripts/audio_manager.gd"))
+    add_child(audio)
+
+func create_hud():
+    hud = CanvasLayer.new()
+    hud.name = "GameHUD"
+    add_child(hud)
+
+    objective_label = Label.new()
+    objective_label.position = Vector2(24, 18)
+    objective_label.add_theme_font_size_override("font_size", 21)
+    objective_label.add_theme_color_override("font_color", Color(0.95, 0.85, 0.68))
+    hud.add_child(objective_label)
+
+    status_label = Label.new()
+    status_label.position = Vector2(24, 52)
+    status_label.add_theme_font_size_override("font_size", 17)
+    status_label.add_theme_color_override("font_color", Color.WHITE)
+    hud.add_child(status_label)
+
+    var hint := Label.new()
+    hint.text = "E: Interact   F: Flashlight   SHIFT: Run   C: Crouch"
+    hint.position = Vector2(24, 84)
+    hint.add_theme_font_size_override("font_size", 14)
+    hud.add_child(hint)
+
+    update_objective()
+
+func update_objective():
+    if objective_label == null:
+        return
+    objective_label.text = "FIND THE EXIT  |  " + ("KEY FOUND — REACH THE EXIT" if key_collected else "FIND THE MANSION KEY")
+    status_label.text = "Key: " + ("Collected" if key_collected else "Missing")
+
+func show_status(message: String):
+    if status_label:
+        status_label.text = message
+
+func interact_with(target: Object):
+    if game_finished or target == null:
+        return
+
+    if target is Node and target.is_in_group("interactive_door"):
+        var root: Node3D = target.get_meta("door_root")
+        var opened: bool = root.get_meta("is_open")
+        root.set_meta("is_open", not opened)
+        var panel: MeshInstance3D = root.get_meta("door_panel")
+        var body: StaticBody3D = root.get_meta("door_body")
+        if opened:
+            panel.rotation.y = 0.0
+            body.get_child(0).set_deferred("disabled", false)
+            show_status("Door closed")
+        else:
+            panel.rotation.y = -1.15
+            body.get_child(0).set_deferred("disabled", true)
+            show_status("Door opened")
+        return
+
+    if target is Node and target.is_in_group("pickup_key"):
+        key_collected = true
+        target.queue_free()
+        update_objective()
+        show_status("You found the key. Escape!")
+        return
+
+    if target is Node and target.is_in_group("game_exit"):
+        if key_collected:
+            win_game()
+        else:
+            show_status("The exit is locked. Find the key!")
+        return
+
+func win_game():
+    game_finished = true
+    ghost_active = false
+    show_end_screen("YOU ESCAPED", "You found the key and escaped the mansion.")
+
+func lose_game():
+    if game_finished:
+        return
+    game_finished = true
+    show_end_screen("CAUGHT", "The spirit caught you. Try again.")
+
+func show_end_screen(heading: String, message: String):
+    var panel := ColorRect.new()
+    panel.color = Color(0.0, 0.0, 0.0, 0.88)
+    panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    hud.add_child(panel)
+
+    var title := Label.new()
+    title.text = heading + "\n\n" + message + "\n\nRestart the game to try again."
+    title.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+    title.position = Vector2(-230, -90)
+    title.size = Vector2(460, 180)
+    title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    title.add_theme_font_size_override("font_size", 26)
+    panel.add_child(title)
+
+func _process(delta):
+    if not is_instance_valid(player) or not is_instance_valid(ghost):
+        return
+    if game_finished or not ghost_active:
+        return
+
+    var distance := ghost.global_position.distance_to(player.global_position)
+    if distance < 18.0:
+        var target := player.global_position
+        target.y = ghost.global_position.y
+        var speed := 1.7 if distance > 7.0 else 2.8
+        ghost.global_position = ghost.global_position.move_toward(target, speed * delta)
+        ghost.look_at(Vector3(player.global_position.x, ghost.global_position.y, player.global_position.z))
+
+    if distance < 1.35:
+        lose_game()

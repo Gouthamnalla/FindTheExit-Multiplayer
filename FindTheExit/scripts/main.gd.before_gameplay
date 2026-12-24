@@ -1,0 +1,171 @@
+extends Node3D
+
+const PLAYER_SCRIPT = preload("res://scripts/player.gd")
+
+var player: CharacterBody3D
+
+func _ready():
+    show_main_menu()
+
+func show_main_menu():
+    var menu := CanvasLayer.new()
+    menu.set_script(load("res://scripts/main_menu.gd"))
+    add_child(menu)
+    menu.start_requested.connect(start_game)
+
+func start_game():
+    for child in get_children():
+        if child is CanvasLayer:
+            child.queue_free()
+
+    create_environment()
+    create_corridor()
+    create_player()
+
+    var audio_manager = Node.new()
+    audio_manager.set_script(load("res://scripts/audio_manager.gd"))
+    audio_manager.name = "AudioManager"
+    add_child(audio_manager)
+
+    create_hud()
+
+func make_material(color: Color, roughness := 0.85) -> StandardMaterial3D:
+    var material := StandardMaterial3D.new()
+    material.albedo_color = color
+    material.roughness = roughness
+    return material
+
+func make_box(parent: Node3D, box_name: String, pos: Vector3,
+        dimensions: Vector3, material: Material, collision := true):
+    var mesh_instance := MeshInstance3D.new()
+    mesh_instance.name = box_name
+
+    var mesh := BoxMesh.new()
+    mesh.size = dimensions
+    mesh_instance.mesh = mesh
+    mesh_instance.material_override = material
+    mesh_instance.position = pos
+    parent.add_child(mesh_instance)
+
+    if collision:
+        var body := StaticBody3D.new()
+        body.position = pos
+        parent.add_child(body)
+
+        var shape_node := CollisionShape3D.new()
+        var shape := BoxShape3D.new()
+        shape.size = dimensions
+        shape_node.shape = shape
+        body.add_child(shape_node)
+
+    return mesh_instance
+
+func create_environment():
+    var world := WorldEnvironment.new()
+    var environment := Environment.new()
+    environment.background_mode = Environment.BG_SKY
+    environment.background_color = Color(0.008, 0.009, 0.015)
+    environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+    environment.ambient_light_color = Color(0.20, 0.22, 0.28)
+    environment.ambient_light_energy = 0.35
+    environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+    world.environment = environment
+    add_child(world)
+
+    var moonlight := DirectionalLight3D.new()
+    moonlight.rotation_degrees = Vector3(-45, -25, 0)
+    moonlight.light_color = Color(0.55, 0.62, 0.85)
+    moonlight.light_energy = 0.25
+    add_child(moonlight)
+
+func create_corridor():
+    var floor_mat := make_material(Color(0.12, 0.105, 0.09))
+    var wall_mat := make_material(Color(0.16, 0.145, 0.13))
+    var ceiling_mat := make_material(Color(0.055, 0.05, 0.05))
+    var door_mat := make_material(Color(0.20, 0.075, 0.045))
+    var trim_mat := make_material(Color(0.36, 0.25, 0.14), 0.55)
+
+    make_box(self, "CorridorFloor", Vector3(0, -0.15, -12),
+        Vector3(12, 0.3, 42), floor_mat)
+    make_box(self, "CorridorCeiling", Vector3(0, 4.2, -12),
+        Vector3(12, 0.25, 42), ceiling_mat)
+    make_box(self, "LeftWall", Vector3(-6, 2, -12),
+        Vector3(0.3, 4.2, 42), wall_mat)
+    make_box(self, "RightWall", Vector3(6, 2, -12),
+        Vector3(0.3, 4.2, 42), wall_mat)
+    make_box(self, "EndWall", Vector3(0, 2, -33),
+        Vector3(12, 4.2, 0.3), wall_mat)
+
+    for i in range(5):
+        var z := -4.0 - i * 6.0
+        for side in [-1.0, 1.0]:
+            var door: MeshInstance3D = make_box(self, "RoomDoor", 
+                Vector3(side * 5.78, 1.35, z),
+                Vector3(0.12, 2.7, 1.65), door_mat)
+            make_box(self, "DoorFrame",
+                Vector3(side * 5.69, 1.4, z),
+                Vector3(0.12, 2.9, 1.9), trim_mat, false)
+            make_box(self, "DoorHandle",
+                Vector3(side * 5.58, 1.25, z - 0.48),
+                Vector3(0.08, 0.12, 0.12), trim_mat, false)
+
+    for i in range(6):
+        var z := -2.0 - i * 5.5
+        var lamp := OmniLight3D.new()
+        lamp.position = Vector3(0, 3.65, z)
+        lamp.light_color = Color(1.0, 0.67, 0.40)
+        lamp.light_energy = 1.1
+        lamp.omni_range = 8.0
+        lamp.omni_attenuation = 1.5
+        add_child(lamp)
+
+        make_box(self, "CeilingLamp",
+            Vector3(0, 4.0, z), Vector3(1.2, 0.08, 0.35),
+            make_material(Color(0.55, 0.39, 0.22)), false)
+
+    # Glowing key near the far end of the corridor
+    var key_material := StandardMaterial3D.new()
+    key_material.albedo_color = Color(1.0, 0.65, 0.08)
+    key_material.emission_enabled = true
+    key_material.emission = Color(1.0, 0.35, 0.015)
+    key_material.emission_energy_multiplier = 2.5
+
+    var key_mesh := MeshInstance3D.new()
+    var key_shape := BoxMesh.new()
+    key_shape.size = Vector3(0.18, 0.08, 0.65)
+    key_mesh.mesh = key_shape
+    key_mesh.material_override = key_material
+    key_mesh.position = Vector3(1.5, 0.12, -27)
+    add_child(key_mesh)
+
+    var key_light := OmniLight3D.new()
+    key_light.position = key_mesh.position
+    key_light.light_color = Color(1.0, 0.55, 0.1)
+    key_light.light_energy = 1.4
+    key_light.omni_range = 3.0
+    add_child(key_light)
+
+func create_player():
+    player = CharacterBody3D.new()
+    player.name = "Player"
+    player.set_script(PLAYER_SCRIPT)
+    player.position = Vector3(0, 1.0, 5)
+    add_child(player)
+
+func create_hud():
+    var layer := CanvasLayer.new()
+    add_child(layer)
+
+    var label := Label.new()
+    label.text = "FIND THE EXIT  |  EXPLORE THE CORRIDOR"
+    label.position = Vector2(25, 20)
+    label.add_theme_font_size_override("font_size", 20)
+    label.add_theme_color_override("font_color", Color(0.9, 0.82, 0.68))
+    layer.add_child(label)
+
+    var controls := Label.new()
+    controls.text = "WASD / Arrow Keys: Move     Mouse: Look"
+    controls.position = Vector2(25, 55)
+    controls.add_theme_font_size_override("font_size", 15)
+    controls.add_theme_color_override("font_color", Color(0.75, 0.75, 0.75))
+    layer.add_child(controls)
