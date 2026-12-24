@@ -1,7 +1,8 @@
 extends CanvasLayer
 
 signal start_requested
-signal multiplayer_requested
+signal host_requested
+signal join_requested(ip: String)
 
 var settings_panel: PanelContainer
 var language_option: OptionButton
@@ -27,7 +28,7 @@ func create_menu():
 
     var layout := VBoxContainer.new()
     layout.custom_minimum_size = Vector2(340, 0)
-    layout.add_theme_constant_override("separation", 14)
+    layout.add_theme_constant_override("separation", 8)
     center.add_child(layout)
 
     var title := Label.new()
@@ -38,15 +39,17 @@ func create_menu():
     layout.add_child(title)
 
     var subtitle := Label.new()
-    subtitle.text = "A HAUNTED MANSION HORROR GAME"
+    subtitle.text = "ESCAPE THE OLD HOSPITAL"
     subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     subtitle.add_theme_font_size_override("font_size", 12)
     layout.add_child(subtitle)
 
     add_menu_button(layout, "START GAME", start_game)
-    add_menu_button(layout, "MULTIPLAYER", show_multiplayer_status)
-    add_menu_button(layout, "ONLINE MULTIPLAYER", show_multiplayer_status)
-    add_menu_button(layout, "LOCAL WI-FI / HOTSPOT", show_multiplayer_status)
+    add_menu_button(layout, "HOST WI-FI GAME", func(): host_requested.emit())
+    var ip := LineEdit.new()
+    ip.placeholder_text = "Host IP, for example 192.168.1.5"
+    layout.add_child(ip)
+    add_menu_button(layout, "JOIN FRIEND", func(): join_requested.emit(ip.text))
     add_menu_button(layout, "SETTINGS", show_settings)
     add_menu_button(layout, "EXIT GAME", exit_game)
 
