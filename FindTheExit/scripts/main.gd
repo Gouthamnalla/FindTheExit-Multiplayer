@@ -66,6 +66,8 @@ var friends := {}
 var send_timer := 0.0
 var game_finished := false
 var blessed := false
+var protection_left := 0.0
+var protection_displayed_seconds := -1
 var hanuman_spot := -1
 var doll: Node3D
 var phone_ring: AudioStreamPlayer3D
@@ -105,6 +107,14 @@ func show_main_menu():
 	menu.join_requested.connect(join_game)
 
 func start_game():
+	blessed = false
+	protection_left = 0.0
+	protection_displayed_seconds = -1
+	if is_instance_valid(paper_sheet):
+		paper_sheet.queue_free()
+	paper_sheet = null
+	paper_spot = -1
+	drawer_spot = -1
 	for child in get_children():
 		if child is CanvasLayer:
 			child.queue_free()
@@ -445,6 +455,11 @@ func setup_spots():
 		var free := house.rooms.keys().filter(func(c): return c.z == f and house.rooms[c] != "Stairs" and not contents.has(c))
 		for thing in ["skull", "doll"]:
 			contents[free.pop_at(rng.randi() % free.size())] = thing
+	for f in range(mini(3, House.FLOORS)):
+		var battery_rooms := house.rooms.keys().filter(func(c): return c.z == f and house.rooms[c] in ["Bedroom", "Study", "Bathroom", "Dining Room"] and not contents.has(c))
+		if not battery_rooms.is_empty():
+			contents[battery_rooms[rng.randi() % battery_rooms.size()]] = "battery"
+
 	for c in house.rooms:
 		if house.rooms[c] == "Stairs":
 			continue
@@ -524,7 +539,26 @@ func show_item(spot: Dictionary, tray: Node3D):
 	spot["shown"] = holder
 	if item == "doll":
 		horror.i_see_you(tray.global_position + Vector3(0, 0.4, 0.5))
-	if KEY_TINT.has(item):
+	if item == "battery":
+		var cell := MeshInstance3D.new()
+		var body := CylinderMesh.new()
+		body.top_radius = 0.075
+		body.bottom_radius = 0.075
+		body.height = 0.28
+		body.radial_segments = 12
+		cell.mesh = body
+		cell.position = Vector3(0, 0.23, 0.12)
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(0.08, 0.32, 0.25)
+		mat.metallic = 0.55
+		mat.roughness = 0.35
+		mat.emission_enabled = true
+		mat.emission = Color(0.1, 0.8, 0.45)
+		mat.emission_energy_multiplier = 0.45
+		cell.material_override = mat
+		holder.add_child(cell)
+		glow(holder, Color(0.25, 1.0, 0.65), 0.8)
+	elif KEY_TINT.has(item):
 		var spin := Node3D.new()
 		spin.position = Vector3(0, 0.27, 0.12)
 		holder.add_child(spin)
@@ -552,16 +586,34 @@ func show_item(spot: Dictionary, tray: Node3D):
 		glow(holder, Color(0.9, 0.3, 0.3), 0.6)
 
 # The note: English and Telugu, with a hint.
-func note_text(f: int) -> String:
-	var which: String = ["1st", "2nd", "3rd", "EXIT"][f]
-	var room: String = house.rooms[house.key_rooms[f]]
-	var telugu_room: String = {"Living Room": "హాల్", "Kitchen": "వంటగది", "Library": "గ్రంథాలయం", "Bedroom": "పడకగది"}.get(room, room)
-	if f == 3:
-		return "Find the EXIT key. The exit door is downstairs on floor 1.\nHint: look in a %s drawer on this floor.\n\nబయటకు వెళ్లే తాళంచెవిని కనుగొనండి. నిష్క్రమణ తలుపు కింద మొదటి అంతస్తులో ఉంది.\nసూచన: ఈ అంతస్తులోని %s సొరుగులో చూడండి." % [room, telugu_room]
-	var english_hint := "where the old telephone rings" if f == 0 else "in the " + room
-	var telugu_hint := "పాత టెలిఫోన్ మోగే గదిలోని సొరుగులో చూడండి" if f == 0 else telugu_room + " లోని సొరుగులో చూడండి"
-	var telugu_which: String = ["మొదటి", "రెండవ", "మూడవ"][f]
-	return "Find the %s key to open the %s floor door.\nHint: look in a drawer %s.\n\n%s అంతస్తు తలుపు తెరవడానికి %s తాళంచెవిని కనుగొనండి.\nసూచన: %s." % [which, which, english_hint, telugu_which, telugu_which, telugu_hint]
+func note_text(_f: int) -> String:
+	var key_order := ["RED", "BLUE", "GREEN", "EXIT"]
+	var floor_names := ["1st", "2nd", "3rd", "4th"]
+	var telugu_floors := ["మొదటి", "రెండవ", "మూడవ", "నాల్గవ"]
+	var telugu_rooms := {"Living Room": "హాల్", "Kitchen": "వంటగది", "Library": "గ్రంథాలయం", "Bedroom": "పడకగది"}
+
+	var next_index := -1
+	for i in key_order.size():
+		if not keys.has(key_order[i]):
+			next_index = i
+			break
+
+	if next_index == -1:
+		return "All keys collected! Return to the ground floor and escape through the EXIT.\n\nఅన్ని తాళంచెవులు దొరికాయి! కింద అంతస్తుకు తిరిగి వెళ్లి బయటకు వెళ్లండి."
+
+	var key_name: String = key_order[next_index]
+	var room: String = house.rooms[house.key_rooms[next_index]]
+	var telugu_room: String = telugu_rooms.get(room, room)
+	var floor_name: String = floor_names[next_index]
+	var telugu_floor: String = telugu_floors[next_index]
+
+	if next_index == 3:
+		return "NEXT OBJECTIVE: Find the EXIT key on the 4th floor.\nHint: search a drawer in the %s. Then return to the ground floor and unlock the exit.\n\nతదుపరి లక్ష్యం: నాల్గవ అంతస్తులో EXIT తాళంచెవిని కనుగొనండి.\nసూచన: %s లోని సొరుగులో చూడండి. తర్వాత కింద అంతస్తుకు తిరిగి వెళ్లి బయటకు వెళ్లండి." % [room, telugu_room]
+
+	var next_floor: String = floor_names[next_index + 1]
+	var telugu_next_floor: String = telugu_floors[next_index + 1]
+
+	return "NEXT OBJECTIVE: Find the %s key on the %s floor.\nHint: search a drawer in the %s. This key unlocks the stairs to floor %s.\n\nతదుపరి లక్ష్యం: %s అంతస్తులో %s తాళంచెవిని కనుగొనండి.\nసూచన: %s లోని సొరుగులో చూడండి. ఈ తాళంచెవి %s అంతస్తుకు వెళ్లే మెట్లను తెరుస్తుంది." % [key_name, floor_name, room, next_floor, telugu_floor, key_name, telugu_room, telugu_next_floor]
 
 @warning_ignore("shadowed_variable")
 func take_key(id: int):
@@ -571,6 +623,14 @@ func take_key(id: int):
 	var item: String = spots[id].item
 	if spots[id].has("shown"):
 		spots[id].shown.queue_free()
+	if drawer_spot == id:
+		drawer_label.visible = false
+		drawer_spot = -1
+	if paper_spot == id:
+		if is_instance_valid(paper_sheet):
+			paper_sheet.queue_free()
+		paper_sheet = null
+		paper_spot = -1
 	if not item in keys:
 		keys.append(item)
 		sfx_file("res://audio/new/key_found.wav")
@@ -781,44 +841,63 @@ func update_keys():
 		slot.add_theme_stylebox_override("normal", style)
 		slot.add_theme_color_override("font_color", Color.BLACK if have else Color(0.6, 0.6, 0.6))
 		slot.text = key if have else "?"
-	keys_label.text = "Keys: %d / %d" % [count, KEY_ORDER.size()] + ("   PROTECTED" if blessed else "")
+	keys_label.text = "Keys: %d / %d" % [count, KEY_ORDER.size()] + ("   PROTECTED %ds" % ceili(protection_left) if blessed else "")
 
 func show_status(message: String, seconds := 5.0):
 	if status_label:
 		status_label.text = message
 		status_label.visible = true
-		status_time = seconds if message.begins_with("ROOM CREATED") else 5.0
+		status_time = seconds
 
 func show_paper(text: String):
 	sfx("paper")
-	var sheet := ColorRect.new()
-	sheet.color = Color(0.86, 0.8, 0.65)
-	sheet.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	sheet.offset_left = -370
-	sheet.offset_right = 370
-	sheet.offset_top = -200
-	sheet.offset_bottom = 200
+
 	if is_instance_valid(paper_sheet):
 		paper_sheet.queue_free()
+
+	var viewport_size: Vector2 = get_viewport().get_visible_rect().size
+	var sheet_width := minf(740.0, maxf(280.0, viewport_size.x - 32.0))
+	var sheet_height := minf(400.0, maxf(220.0, viewport_size.y - 32.0))
+	var scale_factor := minf(sheet_width / 740.0, sheet_height / 400.0)
+
+	var sheet := ColorRect.new()
+	sheet.color = Color(0.86, 0.8, 0.65)
+	sheet.mouse_filter = Control.MOUSE_FILTER_STOP
+	sheet.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	sheet.offset_left = -sheet_width / 2.0
+	sheet.offset_right = sheet_width / 2.0
+	sheet.offset_top = -sheet_height / 2.0
+	sheet.offset_bottom = sheet_height / 2.0
+
 	paper_sheet = sheet
 	hud.add_child(sheet)
+
 	var label := Label.new()
 	label.text = text
-	label.position = Vector2(30, 24)
-	label.size = Vector2(680, 280)
+	label.position = Vector2(24, 20)
+	label.size = Vector2(sheet_width - 48.0, sheet_height - 100.0)
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.add_theme_font_size_override("font_size", 22)
+	label.add_theme_font_size_override("font_size", clampi(roundi(22.0 * scale_factor), 14, 22))
+
 	var font := FontVariation.new()
 	font.base_font = ThemeDB.fallback_font
 	font.fallbacks = [TELUGU]
 	label.add_theme_font_override("font", font)
 	label.add_theme_color_override("font_color", Color(0.12, 0.08, 0.05))
 	sheet.add_child(label)
+
 	var close := Button.new()
 	close.text = "CLOSE"
-	close.position = Vector2(290, 330)
-	close.size = Vector2(160, 52)
-	close.pressed.connect(sheet.queue_free)
+	close.size = Vector2(minf(160.0, sheet_width - 40.0), 48.0)
+	close.position = Vector2((sheet_width - close.size.x) / 2.0, sheet_height - 64.0)
+	close.pressed.connect(func():
+		if is_instance_valid(sheet):
+			sheet.queue_free()
+		if paper_sheet == sheet:
+			paper_sheet = null
+		paper_spot = -1
+		drawer_spot = -1
+	)
 	sheet.add_child(close)
 
 # ----- Doors and interaction -----
@@ -860,8 +939,12 @@ func move_door(id: int, open: bool, swing: int):
 
 # What is inside the drawer you just opened.
 func show_drawer_text(id: int):
-	var item: String = spots[id].item
+	if is_instance_valid(paper_sheet):
+		paper_sheet.queue_free()
+	paper_sheet = null
+	paper_spot = -1
 	drawer_spot = id
+	var item: String = spots[id].item
 	if item.begins_with("paper"):
 		paper_spot = id
 		drawer_label.visible = false
@@ -891,7 +974,9 @@ func close_far_text():
 	if paper_spot >= 0 and far_from(paper_spot):
 		if is_instance_valid(paper_sheet):
 			paper_sheet.queue_free()
+		paper_sheet = null
 		paper_spot = -1
+		drawer_spot = -1
 
 func interact_with(target: Object):
 	if game_finished or target == null:
@@ -973,20 +1058,47 @@ func show_hanuman(spot: Dictionary):
 	doll.create_tween().set_loops().tween_property(light, "light_energy", 1.0, 0.8).from(2.5)
 	show_status("Hanuman! Press USE again to take him.", 6.0)
 
+func _hanuman_protection_duration() -> float:
+	if is_instance_valid(chant) and chant.stream != null:
+		var length := chant.stream.get_length()
+		if length > 0.0:
+			return length
+	return 15.0
+
 func take_hanuman():
-	if blessed:
+	start_hanuman_protection(_hanuman_protection_duration())
+
+func start_hanuman_protection(seconds: float):
+	if blessed or seconds <= 0.0:
 		return
 	blessed = true
+	protection_left = seconds
+	protection_displayed_seconds = ceili(protection_left)
 	drawer_label.visible = false
 	drawer_spot = -1
-	if doll:
+	if is_instance_valid(doll):
 		doll.queue_free()
 		doll = null
 	update_keys()
-	audio_manager.ambience_player.stream_paused = true
-	chant.play()
-	chant.finished.connect(func(): audio_manager.ambience_player.stream_paused = false)
-	show_status("Hanuman protects you. She cannot harm you now.", 8.0)
+	if is_instance_valid(audio_manager) and is_instance_valid(audio_manager.ambience_player):
+		audio_manager.ambience_player.stream_paused = true
+	if is_instance_valid(chant):
+		chant.stop()
+		chant.play()
+	show_status("You are under Hanuman’s protection. The spirit cannot harm or kill you while this protection lasts.", 8.0)
+
+func end_hanuman_protection():
+	if not blessed:
+		return
+	blessed = false
+	protection_left = 0.0
+	protection_displayed_seconds = -1
+	if is_instance_valid(chant):
+		chant.stop()
+	if is_instance_valid(audio_manager) and is_instance_valid(audio_manager.ambience_player):
+		audio_manager.ambience_player.stream_paused = false
+	update_keys()
+	show_status("Hanuman’s protection has ended. The spirit can hunt you again.", 6.0)
 
 # ----- Ghost warning and catching -----
 
@@ -1037,6 +1149,14 @@ func targets() -> Array:
 func _process(delta):
 	if not is_instance_valid(player) or not is_instance_valid(ghost) or game_finished:
 		return
+	if blessed:
+		protection_left = maxf(protection_left - delta, 0.0)
+		var seconds_left := ceili(protection_left)
+		if seconds_left != protection_displayed_seconds:
+			protection_displayed_seconds = seconds_left
+			update_keys()
+		if protection_left <= 0.0:
+			end_hanuman_protection()
 	var f := player_floor()
 	for i in floor_nodes.size():
 		floor_nodes[i].visible = i - f <= 2 and f - i <= 1
@@ -1366,7 +1486,7 @@ func _clear_remote_players():
 
 # Every player repeats what they know; newer information wins.
 func send_snapshot():
-	var data := {"u": used.keys(), "t": taken.keys(), "k": [knock_count, knock_pos, knock_by_clown], "d": door_state, "b": blessed, "w": won,
+	var data := {"u": used.keys(), "t": taken.keys(), "k": [knock_count, knock_pos, knock_by_clown], "d": door_state, "b": blessed, "p": protection_left, "w": won,
 		"s": ["dead" if game_finished else player.stance(), player.noise_radius]}
 	if is_host:
 		data["g"] = [ghost.visible, ghost.position, ghost.rotation.y, warning_left]
@@ -1396,8 +1516,10 @@ func apply_snapshot(peer_id: int, data):
 		if theirs[0] > mine[0] or (theirs[0] == mine[0] and theirs[1] and not mine[1]):
 			door_state[id] = theirs
 			move_door(id, theirs[1], theirs[2])
-	if data.b:
-		take_hanuman()
+	if data.has("p") and float(data["p"]) > 0.0 and not blessed:
+		start_hanuman_protection(float(data["p"]))
+	elif data.b and not blessed:
+		start_hanuman_protection(_hanuman_protection_duration())
 	if data.w:
 		use("exit", 0)
 	if data.has("g") and not is_host:
