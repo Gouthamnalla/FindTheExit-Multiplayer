@@ -53,14 +53,14 @@ func create_menu():
     center.add_child(layout)
 
     var title := Label.new()
-    title.text = "FIND THE EXIT"
+    title.text = "HAUNTED HOUSE"
     title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     title.add_theme_font_size_override("font_size", 48)
     title.add_theme_color_override("font_color", Color(0.92, 0.62, 0.32))
     layout.add_child(title)
 
     var subtitle := Label.new()
-    subtitle.text = "ESCAPE THE OLD HOSPITAL"
+    subtitle.text = "ESCAPE THE HAUNTED HOUSE"
     subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     subtitle.add_theme_font_size_override("font_size", 17)
     subtitle.add_theme_color_override("font_color", Color(0.75, 0.72, 0.72))
@@ -244,7 +244,7 @@ func create_tutorial_panel(parent: Control):
     scroll.add_child(guide)
 
     add_tutorial_section(guide, "1. YOUR MISSION",
-        "You are trapped inside an abandoned hospital. Explore the rooms, search for keys, unlock the required paths and find the exit. Stay alive long enough to escape.")
+        "You are trapped inside an haunted house. Explore the rooms, search for keys, unlock the required paths and find the exit. Stay alive long enough to escape.")
 
     add_tutorial_section(guide, "2. PC CONTROLS",
         "W / A / S / D — Move\nMouse — Look around\nE — Interact, search and use objects\nF — Turn flashlight on or off\nSHIFT — Run\nC — Crouch\nESC — Pause or release the mouse when supported.")
@@ -256,7 +256,7 @@ func create_tutorial_panel(parent: Control):
         "Explore rooms carefully. Look for searchable drawers, objects and clues. Move close to an object and use the interaction control. Collect keys and use them to unlock the required doors. Check your objective text for progress.")
 
     add_tutorial_section(guide, "5. THE GHOST",
-        "The ghost patrols the hospital and can investigate sounds or chase you when it detects you. Keep your distance. Do not run blindly into unknown rooms. If it finds you, escape its sight and find a safe hiding place.")
+        "The ghost patrols the house and can investigate sounds or chase you when it detects you. Keep your distance. Do not run blindly into unknown rooms. If it finds you, escape its sight and find a safe hiding place.")
 
     add_tutorial_section(guide, "6. HIDING AND STEALTH",
         "Use available hiding places when the ghost is close. Crouch or move carefully when you need to reduce noise. Hiding is not a guarantee of safety if the ghost has already found you. Wait for danger to pass before moving.")
@@ -268,7 +268,7 @@ func create_tutorial_panel(parent: Control):
         "Listen for footsteps, breathing and other warning sounds. Watch the danger indicator. Remember the rooms you have explored. Avoid wasting stamina. Search carefully, but leave quickly when the ghost approaches.")
 
     add_tutorial_section(guide, "9. ESCAPE",
-        "Complete the required objectives, collect the necessary keys and reach the exit. Interact with the exit when you are ready. Your goal is to escape the hospital alive.")
+        "Complete the required objectives, collect the necessary keys and reach the exit. Interact with the exit when you are ready. Your goal is to escape the house alive.")
 
     add_tutorial_section(guide, "10. PLAY WITH FRIENDS - INTERNET MULTIPLAYER",
         "1. Make sure both players have an internet connection.\n2. Keep the same server address on both devices.\n3. The host selects CREATE ROOM CODE.\n4. Share the six-character room code with your friends.\n5. Friends enter that code and select JOIN ROOM.\n6. A room supports up to four players.\n7. Use the microphone and speaker controls for voice chat if available.\nAll players should use the same game version. Internet multiplayer and voice chat must be tested on real devices before being considered verified.")

@@ -1,6 +1,6 @@
 services:
   findtheexit-server:
-    build: .
+    image: findtheexit-server:test
     container_name: findtheexit-server
     restart: unless-stopped
     environment:

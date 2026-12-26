@@ -1,0 +1,23 @@
+extends CharacterBody3D
+
+@export var walk_speed := 3.8
+@export var run_speed := 6.2
+@export var crouch_speed := 2.0
+@export var look_sensitivity := 0.003
+
+var steps: AudioStreamPlayer
+var gravity := 9.8
+var pitch := 0.0
+var camera: Camera3D
+var player_collision: CollisionShape3D
+var is_hidden := false
+var hidden_exit_position := Vector3.ZERO
+var flashlight: SpotLight3D
+var mobile_controls: Control
+var footstep_timer := 0.0
+var is_crouching := false
+var is_prone := false
+var noise_radius := 0.0
+var flashlight_on := true
+var battery := 100.0
+

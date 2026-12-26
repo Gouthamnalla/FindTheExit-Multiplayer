@@ -1,7 +1,7 @@
 config_version=5
 
 [application]
-config/name="Find The Exit"
+config/name="Haunted House"
 config/icon="res://assets/icon.png"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.3", "GL Compatibility")
@@ -16,6 +16,10 @@ window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
 [rendering]
+
+anti_aliasing/quality/msaa_3d=1
+textures/default_filters/anisotropic_filtering_level=3
+lights_and_shadows/positional_shadow/soft_shadow_filter_quality=2
 textures/vram_compression/import_etc2_astc=true
 renderer/rendering_method="mobile"
 renderer/rendering_method.mobile="mobile"
@@ -23,3 +27,7 @@ environment/defaults/default_clear_color=Color(0.015, 0.015, 0.02, 1.0)
 
 [physics]
 3d/default_gravity=9.8
+
+[audio]
+
+driver/enable_input=true

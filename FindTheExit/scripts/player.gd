@@ -21,12 +21,6 @@ var noise_radius := 0.0
 var flashlight_on := true
 var battery := 100.0
 
-@export var max_stamina := 100.0
-@export var stamina_drain_rate := 22.0
-@export var stamina_regen_rate := 16.0
-@export var stamina_recovery_delay := 1.5
-var stamina_recovery_timer := 0.0
-var stamina := 100.0
 var rng := RandomNumberGenerator.new()
 
 func _ready():
@@ -56,6 +50,8 @@ func _ready():
     flashlight.light_specular = 0.35
     camera.add_child(flashlight)
 
+    floor_snap_length = 0.4
+
     var canvas := CanvasLayer.new()
     add_child(canvas)
     mobile_controls = Control.new()
@@ -76,7 +72,7 @@ func _input(event):
             Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
         elif event.keycode == KEY_F:
             toggle_flashlight()
-        elif event.keycode == KEY_E:
+        elif event.keycode == KEY_E or event.keycode == KEY_KP_0 or event.keycode == KEY_KP_ENTER or event.keycode == KEY_KP_5:
             try_interact()
         elif event.keycode == KEY_C:
             toggle_crouch()
@@ -94,6 +90,11 @@ func _on_mobile_action(action: String):
         toggle_prone()
     elif action == "run":
         mobile_controls.run_pressed = not mobile_controls.run_pressed
+
+func stance() -> String:
+    if is_hidden:
+        return "hidden"
+    return "prone" if is_prone else ("crouch" if is_crouching else "stand")
 
 func look_around(relative: Vector2):
     rotate_y(-relative.x * look_sensitivity)
@@ -131,12 +132,15 @@ func enter_hide(hide_area: Area3D):
         steps.stream_paused = true
 
     flashlight.visible = false
-    camera.position = Vector3(0, 0.45, 0)
+    camera.position = Vector3(0, hide_area.get_meta("eye", 0.45), 0)
+    if hide_area.get_meta("eye", 0.45) < 0.0:
+        rotation.y = PI / 2.0  # look out from under the bed
+        camera.rotation.x = 0.0
 
     if mobile_controls:
         mobile_controls.set_interact_caption(true)
 
-    get_parent().show_status("Hidden in wardrobe. Press E / USE to exit.")
+    get_parent().show_status("You are hiding. Press USE to come out.")
 
 
 func exit_hide():
@@ -194,12 +198,18 @@ func _physics_process(delta):
         velocity = Vector3.ZERO
         return
 
+    if flashlight_on:
+        battery = maxf(0.0, battery - delta * 0.10)
+        if battery <= 0.0:
+            flashlight_on = false
+            flashlight.visible = false
+
     var input_vector := Vector2.ZERO
-    input_vector.x = float(Input.is_key_pressed(KEY_D)) - float(Input.is_key_pressed(KEY_A))
-    input_vector.y = float(Input.is_key_pressed(KEY_S)) - float(Input.is_key_pressed(KEY_W))
+    input_vector.x = float(Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)) - float(Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT))
+    input_vector.y = float(Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)) - float(Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP))
     input_vector = input_vector.normalized()
 
-    if OS.has_feature("mobile") and mobile_controls:
+    if mobile_controls and mobile_controls.touch:
         input_vector = mobile_controls.joystick_vector
 
     var wants_to_run := Input.is_key_pressed(KEY_SHIFT)
@@ -209,18 +219,7 @@ func _physics_process(delta):
     var moving := input_vector.length() > 0.1
     var can_sprint := not is_crouching and not is_prone
 
-    var running := wants_to_run and moving and can_sprint and stamina > 0.0
-
-    if running:
-        stamina = maxf(0.0, stamina - stamina_drain_rate * delta)
-        stamina_recovery_timer = stamina_recovery_delay
-    elif stamina_recovery_timer > 0.0:
-        stamina_recovery_timer = maxf(0.0, stamina_recovery_timer - delta)
-    else:
-        stamina = minf(max_stamina, stamina + stamina_regen_rate * delta)
-
-    if stamina <= 0.0:
-        running = false
+    var running := wants_to_run and moving and can_sprint
 
     var speed := 1.2 if is_prone else (crouch_speed if is_crouching else (run_speed if running else walk_speed))
 
@@ -248,16 +247,6 @@ func _physics_process(delta):
 
     move_and_slide()
     update_footsteps(delta, input_vector.length() > 0.1, running)
-
-    if flashlight_on and battery > 0.0:
-        battery = maxf(0.0, battery - delta * 0.10)
-
-        var battery_factor := clampf(battery / 100.0, 0.0, 1.0)
-        flashlight.light_energy = lerpf(0.8, 3.4, battery_factor)
-
-        if battery <= 0.0:
-            flashlight_on = false
-            flashlight.visible = false
 
 func update_footsteps(_delta: float, moving: bool, running: bool):
     if steps == null:

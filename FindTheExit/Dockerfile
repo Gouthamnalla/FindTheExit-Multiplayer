@@ -17,7 +17,10 @@ RUN wget -q \
     && rm -f /tmp/godot.zip /tmp/Godot_v4.3-stable_linux.x86_64
 
 WORKDIR /app
-COPY server/deploy/ /app/
+COPY server/ /app/server/
+
+RUN printf 'config_version=5\n\n[application]\nrun/main_scene="res://server/multiplayer_server.tscn"\n' > /app/project.godot
 
 EXPOSE 24680/udp
-CMD ["godot", "--headless", "--path", "/app", "--scene", "res://multiplayer_server.tscn"]
+
+CMD ["godot", "--headless", "--path", "/app", "--scene", "res://server/multiplayer_server.tscn"]
