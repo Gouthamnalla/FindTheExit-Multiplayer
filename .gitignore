@@ -1,0 +1,11 @@
+**/.godot/
+**/build/
+**/backups/
+**/*.tar.gz
+**/*.zip
+**/*.before_*
+**/*_backup
+**/*.backup
+**/project_check_report.txt
+FindTheExit_Backup/
+new_assets/

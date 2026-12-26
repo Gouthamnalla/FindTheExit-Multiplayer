@@ -1,0 +1,9 @@
+services:
+  findtheexit-server:
+    build: .
+    container_name: findtheexit-server
+    restart: unless-stopped
+    environment:
+      PORT: "24680"
+    ports:
+      - "24680:24680/udp"

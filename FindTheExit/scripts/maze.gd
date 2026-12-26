@@ -2,7 +2,7 @@ extends RefCounted
 # Grid of identical rooms. The fixed seed gives every player the same map.
 
 const SIZE := 5
-const CELL := 6.0
+const CELL := 10.0
 const START := Vector2i(2, 0)
 const KEY := Vector2i(0, 3)
 const EXIT := Vector2i(4, 4)

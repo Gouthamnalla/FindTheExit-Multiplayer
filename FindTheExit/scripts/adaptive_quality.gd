@@ -1,27 +1,41 @@
 extends Node
-# Lowers 3D resolution, then shadows, to hold close to 60 FPS.
 
-var timer := -3.0
+var timer := 0.0
+var shadow_lights: Array[Light3D] = []
+var shadows_disabled := false
 
 func _ready():
-	Engine.max_fps = 60
+    Engine.max_fps = 60
+
+    var view := get_viewport()
+    view.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
+    view.scaling_3d_scale = 1.0
+
+    for light in get_parent().find_children("*", "Light3D", true, false):
+        if light is Light3D and light.shadow_enabled:
+            shadow_lights.append(light)
 
 func _process(delta):
-	timer += delta
-	if timer < 2.0:
-		return
-	timer = 0.0
-	var view := get_viewport()
-	var fps := Engine.get_frames_per_second()
-	if fps < 52:
-		if view.scaling_3d_scale > 0.65:
-			view.scaling_3d_scale -= 0.1
-		else:
-			set_shadows(false)
-	elif fps >= 58 and view.scaling_3d_scale < 1.0:
-		view.scaling_3d_scale = minf(1.0, view.scaling_3d_scale + 0.05)
+    timer += delta
+    if timer < 2.0:
+        return
+    timer = 0.0
+
+    var view := get_viewport()
+    var fps := Engine.get_frames_per_second()
+
+    if fps < 48:
+        view.scaling_3d_scale = maxf(0.7, view.scaling_3d_scale - 0.1)
+        if view.scaling_3d_scale <= 0.7:
+            set_shadows(false)
+
+    elif fps >= 58:
+        if shadows_disabled:
+            set_shadows(true)
+        view.scaling_3d_scale = minf(1.0, view.scaling_3d_scale + 0.05)
 
 func set_shadows(enabled: bool):
-	for light in get_parent().find_children("*", "Light3D", true, false):
-		if light is SpotLight3D or light is DirectionalLight3D:
-			light.shadow_enabled = enabled
+    for light in shadow_lights:
+        if is_instance_valid(light):
+            light.shadow_enabled = enabled
+    shadows_disabled = not enabled
