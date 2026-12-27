@@ -28,7 +28,6 @@ var voice_speaker_enabled := true
 var voice_mic_button: TextureButton
 var voice_speaker_button: TextureButton
 var heartbeat: AudioStreamPlayer
-var stamina_fill: StyleBoxFlat
 
 const TELUGU := preload("res://fonts/NotoSansTelugu.ttf")
 const PROPS := "res://models/props/"
@@ -42,6 +41,7 @@ var knock_pos := Vector3.ZERO
 var knock_by_clown := false
 var scenes := {}
 var horror: Node
+var furnishings: Node
 const KEY_ORDER := ["RED", "BLUE", "GREEN", "EXIT"]
 const READ_RANGE := 2.6      # walk farther than this from a drawer and its text goes away
 var key_slots := {}
@@ -67,6 +67,7 @@ var send_timer := 0.0
 var game_finished := false
 var blessed := false
 var protection_left := 0.0
+var protection_given := false
 var protection_displayed_seconds := -1
 var hanuman_spot := -1
 var doll: Node3D
@@ -80,7 +81,6 @@ var keys_label: Label
 var status_label: Label
 var warn_label: Label
 var prompt_label: Label
-var stamina_bar: ProgressBar
 var status_time := 0.0
 
 func _ready():
@@ -109,6 +109,7 @@ func show_main_menu():
 func start_game():
 	blessed = false
 	protection_left = 0.0
+	protection_given = false
 	protection_displayed_seconds = -1
 	if is_instance_valid(paper_sheet):
 		paper_sheet.queue_free()
@@ -144,6 +145,11 @@ func start_game():
 	effects.set_script(load("res://scripts/atmosphere_fx.gd"))
 	add_child(effects)
 	effects.setup(player.camera)
+	furnishings = Node.new()
+	furnishings.set_script(load("res://scripts/furnishings.gd"))
+	furnishings.main = self
+	add_child(furnishings)
+	furnishings.setup()
 	var quality := Node.new()
 	quality.set_script(load("res://scripts/adaptive_quality.gd"))
 	add_child(quality)
@@ -403,10 +409,11 @@ func furnish(c: Vector3i):
 		"Bathroom":
 			place("tub", o + Vector3(2.3, 0, -1.8), Vector3(0, 0, 2.0))
 			blocker(o + Vector3(2.3, 0.3, -1.8), Vector3(1.0, 0.6, 2.0))
-			place("sink", o + Vector3(1.9, 0, 2.55), Vector3(1.5, 0, 0), PI)
-			blocker(o + Vector3(1.9, 0.45, 2.55), Vector3(0.6, 0.9, 0.5))
-			place("toilet", o + Vector3(-1.8, 0, 2.45), Vector3(0, 0.95, 0), PI)
-			blocker(o + Vector3(-1.8, 0.4, 2.45), Vector3(0.55, 0.8, 0.7))
+			place("washsink", o + Vector3(-1.85, 0, 2.45), Vector3(0, 0.95, 0), PI / 2.0)
+			blocker(o + Vector3(-1.85, 0.45, 2.55), Vector3(1.8, 0.9, 0.55))
+			place("washtoilet", o + Vector3(1.8, 0, 2.4), Vector3(0, 0.95, 0), PI)
+			blocker(o + Vector3(1.8, 0.4, 2.45), Vector3(0.55, 0.8, 0.7))
+			place("debris", o + Vector3(0, 0.005, 0), Vector3(4.4, 0, 0))
 		"Living Room":
 			box.call(Vector3(2.35, 0.3, -1.9), Vector3(0.8, 0.6, 1.8), "cloth")
 			box.call(Vector3(2.7, 0.9, -1.9), Vector3(0.25, 0.8, 1.8), "cloth")
@@ -520,6 +527,47 @@ func open_spot(id: int):
 	if spot.item != "":
 		show_item(spot, tray)
 
+func show_hologram_key(holder: Node3D, color: Color):
+	var spin := Node3D.new()
+	spin.position = Vector3(0, 0.45, 0.02)
+	holder.add_child(spin)
+	var model := place("key", Vector3(0, -0.3, 0), Vector3(0, 0.6, 0), 0.0, spin)
+	var shader := Shader.new()
+	shader.code = """shader_type spatial;
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never;
+uniform vec3 tint : source_color;
+void fragment() {
+	float line = step(0.5, fract((VIEW.y * 40.0 + VERTEX.y * 90.0) - TIME * 4.0));
+	float rim = pow(1.0 - abs(dot(NORMAL, VIEW)), 2.0);
+	ALBEDO = tint * (0.55 + 0.25 * line + rim * 1.5);
+	ALPHA = 0.8 + 0.2 * sin(TIME * 9.0);
+}"""
+	var hologram := ShaderMaterial.new()
+	hologram.shader = shader
+	hologram.set_shader_parameter("tint", color)
+	for mesh in model.find_children("*", "MeshInstance3D", true, false):
+		mesh.material_override = hologram
+	# The beam that projects it.
+	var beam := MeshInstance3D.new()
+	var cone := CylinderMesh.new()
+	cone.top_radius = 0.22
+	cone.bottom_radius = 0.05
+	cone.height = 0.55
+	cone.cap_top = false
+	cone.cap_bottom = false
+	beam.mesh = cone
+	var light_beam := material(color)
+	light_beam.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	light_beam.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	light_beam.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	light_beam.albedo_color = Color(color, 0.12)
+	light_beam.cull_mode = BaseMaterial3D.CULL_DISABLED
+	beam.material_override = light_beam
+	beam.position = Vector3(0, 0.3, 0.02)
+	holder.add_child(beam)
+	glow(holder, color, 1.4)
+	spin.create_tween().set_loops().tween_property(spin, "rotation:y", TAU, 3.0).from(0.0)
+
 func glow(node: Node3D, color: Color, energy: float):
 	var light := OmniLight3D.new()
 	light.light_color = color
@@ -559,25 +607,15 @@ func show_item(spot: Dictionary, tray: Node3D):
 		holder.add_child(cell)
 		glow(holder, Color(0.25, 1.0, 0.65), 0.8)
 	elif KEY_TINT.has(item):
-		var spin := Node3D.new()
-		spin.position = Vector3(0, 0.27, 0.12)
-		holder.add_child(spin)
-		var model := place("key", Vector3(0, -0.07, 0), Vector3(0.55, 0, 0), PI / 2.0, spin)
-		var metal := material(KEY_TINT[item].lerp(Color(1.0, 0.8, 0.45), 0.35), 0.25, 0.9)
-		metal.emission_enabled = true
-		metal.emission = KEY_TINT[item]
-		metal.emission_energy_multiplier = 0.25
-		for mesh in model.find_children("*", "MeshInstance3D", true, false):
-			mesh.material_override = metal
-		glow(holder, KEY_TINT[item], 1.6)
-		var sway := spin.create_tween().set_loops()
-		sway.tween_property(spin, "rotation:y", 0.6, 1.2).from(-0.6)
-		sway.tween_property(spin, "rotation:y", -0.6, 1.2)
+		show_hologram_key(holder, KEY_TINT[item])
 	elif item.begins_with("paper"):
 		var sheet := place("paper", Vector3(0, 0.02, 0), Vector3(0.36, 0, 0), PI, holder)
 		sheet.rotation.x = 0.45
 		sheet.position.y = 0.1
 		glow(holder, Color(1.0, 0.9, 0.6), 0.9)
+	elif item == "mask":
+		place("mask", Vector3.ZERO, Vector3(0, 0.34, 0), 0.0, holder)
+		glow(holder, Color(0.6, 1.0, 0.4), 0.7)
 	elif item == "skull":
 		place("skull", Vector3.ZERO, Vector3(0, 0.24, 0), 0.0, holder)
 		glow(holder, Color(0.5, 0.9, 0.5), 0.6)
@@ -683,9 +721,10 @@ func create_phone():
 	var c: Vector3i = house.key_rooms[0]
 	var pos := house.center(c) + Vector3(2.2, 0, 2.2)
 	parent_node = floor_nodes[c.z]
-	add_box(parent_node, "PhoneTable", pos + Vector3(0, 0.4, 0), Vector3(0.7, 0.8, 0.7), mats.wood)
-	place("phone", pos + Vector3(0, 0.8, 0), Vector3(0, 0.45, 0), PI)
-	add_area("phone", pos + Vector3(0, 1.0, 0), Vector3(0.8, 0.5, 0.8))
+	place("table", pos, Vector3(0, 0.95, 0), PI / 2.0)
+	blocker(pos + Vector3(0, 0.3, 0), Vector3(1.3, 0.6, 0.8))
+	place("phone", pos + Vector3(0, 0.54, -0.15), Vector3(0, 0.34, 0), PI)
+	add_area("phone", pos + Vector3(0, 0.75, -0.15), Vector3(0.8, 0.5, 0.8))
 	phone_ring = AudioStreamPlayer3D.new()
 	phone_ring.stream = looped("res://audio/phone/ring.mp3")
 	phone_ring.position = pos + Vector3(0, 1, 0)
@@ -764,15 +803,6 @@ func create_hud():
 	hud = CanvasLayer.new()
 	add_child(hud)
 	keys_label = new_label(Vector2(14, 188), 17, Color(0.95, 0.85, 0.68))
-	stamina_bar = ProgressBar.new()
-	stamina_bar.position = Vector2(14, 248)
-	stamina_bar.size = Vector2(208, 10)
-	stamina_bar.show_percentage = false
-	var fill := StyleBoxFlat.new()
-	fill.bg_color = Color(0.2, 0.8, 0.35)
-	stamina_fill = fill
-	stamina_bar.add_theme_stylebox_override("fill", fill)
-	hud.add_child(stamina_bar)
 	warn_label = centered_label(30, 26, Color(1, 0.2, 0.15))
 	status_label = hint_box(64, 21)
 	drawer_label = hint_box(126, 19)
@@ -951,10 +981,14 @@ func show_drawer_text(id: int):
 		show_paper(note_text(int(item.right(1))))
 		return
 	var text := "Empty. Nothing here."
+	if has_battery(id):
+		text = "A torch battery! Press USE to take it."
 	if KEY_TINT.has(item):
 		text = "You found the %s key! Press USE to take it." % item
 	elif item == "hanuman":
 		text = "Hanuman! Press USE to take him."
+	elif item == "mask":
+		text = "A joker mask is grinning at you..."
 	elif item == "skull":
 		text = "A human skull..."
 	elif item == "doll":
@@ -978,8 +1012,23 @@ func close_far_text():
 		paper_spot = -1
 		drawer_spot = -1
 
+func has_battery(id: int) -> bool:
+	return spots[id].item == "battery" and spots[id].has("shown") and is_instance_valid(spots[id].shown) and not spots[id].has("emptied")
+
+func take_battery(id: int):
+	spots[id]["emptied"] = true
+	spots[id].shown.queue_free()
+	player.battery = 100.0
+	drawer_label.visible = false
+	drawer_spot = -1
+	sfx_file("res://audio/new/key_found.wav")
+	show_status("Flashlight battery recharged!")
+
 func interact_with(target: Object):
 	if game_finished or target == null:
+		return
+	if target.is_in_group("extra"):
+		furnishings.use_thing(target)
 		return
 	if target.is_in_group("hide_spot"):
 		player.enter_hide(target)
@@ -991,6 +1040,8 @@ func interact_with(target: Object):
 			show_drawer_text(id)
 		elif item == "hanuman":
 			take_hanuman()
+		elif has_battery(id):
+			take_battery(id)
 		elif KEY_TINT.has(item):
 			take_key(id)
 		elif item.begins_with("paper"):
@@ -1073,6 +1124,7 @@ func start_hanuman_protection(seconds: float):
 		return
 	blessed = true
 	protection_left = seconds
+	protection_given = true
 	protection_displayed_seconds = ceili(protection_left)
 	drawer_label.visible = false
 	drawer_spot = -1
@@ -1160,9 +1212,6 @@ func _process(delta):
 	var f := player_floor()
 	for i in floor_nodes.size():
 		floor_nodes[i].visible = i - f <= 2 and f - i <= 1
-	stamina_bar.value = player.stamina
-	if stamina_fill:
-		stamina_fill.bg_color = Color(0.9, 0.16, 0.14) if player.stamina <= 25.0 else (Color(1.0, 0.72, 0.12) if player.stamina <= 50.0 else Color(0.2, 0.8, 0.35))
 	update_heartbeat()
 	status_time -= delta
 	status_label.visible = status_time > 0.0
@@ -1209,7 +1258,9 @@ func update_prompt():
 			var item: String = spots[id].item
 			text = "USE - SEARCH"
 			if used.has(id):
-				if item == "hanuman" and not blessed:
+				if has_battery(id):
+					text = "USE - TAKE BATTERY"
+				elif item == "hanuman" and not blessed:
 					text = "USE - TAKE HANUMAN"
 				elif KEY_TINT.has(item) and not taken.has(id):
 					text = "USE - TAKE KEY"
@@ -1219,6 +1270,8 @@ func update_prompt():
 			text = "USE - EXIT"
 		elif hit.collider.is_in_group("phone"):
 			text = "USE - PHONE"
+	if hit and hit.collider.is_in_group("extra"):
+		text = hit.collider.get_meta("prompt")
 	prompt_label.text = text
 
 func check_caught():
@@ -1516,9 +1569,9 @@ func apply_snapshot(peer_id: int, data):
 		if theirs[0] > mine[0] or (theirs[0] == mine[0] and theirs[1] and not mine[1]):
 			door_state[id] = theirs
 			move_door(id, theirs[1], theirs[2])
-	if data.has("p") and float(data["p"]) > 0.0 and not blessed:
+	if data.has("p") and float(data["p"]) > 0.0 and not protection_given:
 		start_hanuman_protection(float(data["p"]))
-	elif data.b and not blessed:
+	elif data.b and not protection_given:
 		start_hanuman_protection(_hanuman_protection_duration())
 	if data.w:
 		use("exit", 0)

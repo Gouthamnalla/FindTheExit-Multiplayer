@@ -80,7 +80,7 @@ func generate(seed_value := 2026):
 	for f in FLOORS:
 		var choice := Vector3i(-1, -1, -1)
 		for c in rooms:
-			if c.z == f and rooms[c] == wanted[f] and c != START:
+			if c.z == f and rooms[c] == wanted[f] and c != START and (f != 0 or c != EXIT):
 				choice = c
 		key_rooms.append(choice)
 		if f > 0:
@@ -90,11 +90,14 @@ func generate(seed_value := 2026):
 				for n in neighbours(Vector3i(x, y, f)):
 					if rooms[n] != "Stairs" and n != choice and note_rooms.size() == f:
 						note_rooms.append(n)
+	var hanuman_candidates: Array[Vector3i] = []
 	for c in rooms:
-		if c.z == 1 and rooms[c] != "Stairs" and not c in key_rooms and not c in note_rooms:
-			hanuman_room = c
-			if rooms[c] == "Bedroom":
-				break
+		if c.z == 2 and rooms[c] != "Stairs" and not c in key_rooms and not c in note_rooms:
+			hanuman_candidates.append(c)
+	if not hanuman_candidates.is_empty():
+		var hanuman_rng := RandomNumberGenerator.new()
+		hanuman_rng.randomize()
+		hanuman_room = hanuman_candidates[hanuman_rng.randi_range(0, hanuman_candidates.size() - 1)]
 
 func goes_up(c: Vector3i) -> bool:
 	return c.z < 3 and c.x == STAIR_X[c.z] and (c.y == 1 or c.y == 2)
